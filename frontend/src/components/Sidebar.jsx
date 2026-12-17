@@ -30,7 +30,7 @@ export const Sidebar = () => {
     { to: '/settings', label: t.nav.settings, icon: Settings },
   ];
 
-  if (user?.is_admin) {
+  if (user?.is_admin || user?.role === 'admin' || user?.role === 'scheme_manager') {
     links.push({ to: '/admin', label: t.nav.admin, icon: ShieldAlert, badge: 'Staff' });
   }
 

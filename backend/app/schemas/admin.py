@@ -1,4 +1,4 @@
-from typing import Optional
+﻿from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class AdminUserAccessUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    role: Optional[Literal["citizen", "scheme_manager", "admin"]] = None
     is_admin: Optional[bool] = None
     is_active: Optional[bool] = None
 

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+﻿import React, { createContext, useContext, useState, useEffect } from 'react';
 
 const AuthContext = createContext();
 
@@ -49,11 +49,10 @@ export const AuthProvider = ({ children }) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
       });
-      if (!res.ok) {
-        const errorData = await res.json();
-        throw new Error(errorData.detail || 'Login failed');
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) {
+        throw new Error(data?.detail || `Login failed (HTTP ${res.status}). Ensure backend is running on port 8000.`);
       }
-      const data = await res.json();
       saveAuth(data.user, data.access_token);
       return data;
     } finally {
@@ -61,25 +60,114 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const register = async (email, password, fullName) => {
+  const register = async (email, password, fullName, phoneNumber = null) => {
     setIsLoading(true);
     try {
+      const body = { email, password, full_name: fullName };
+      if (phoneNumber) body.phone_number = phoneNumber;
       const res = await fetch('/api/auth/register', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password, full_name: fullName }),
+        body: JSON.stringify(body),
       });
-      if (!res.ok) {
-        const errorData = await res.json();
-        throw new Error(errorData.detail || 'Registration failed');
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) {
+        throw new Error(data?.detail || `Registration failed (HTTP ${res.status}). Ensure backend is running on port 8000.`);
       }
-      const data = await res.json();
       saveAuth(data.user, data.access_token);
       return data;
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const sendOtp = async (phoneNumber, purpose = 'login') => {
+    const res = await fetch('/api/auth/otp/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone_number: phoneNumber, purpose }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || 'Failed to send OTP');
+    return data;
+  };
+
+  const verifyOtp = async (phoneNumber, otpCode, purpose = 'verify_phone') => {
+    const res = await fetch('/api/auth/otp/verify', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ phone_number: phoneNumber, otp_code: otpCode, purpose }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || 'OTP verification failed');
+    await refreshUser();
+    return data;
+  };
+
+  const loginWithOtp = async (phoneNumber, otpCode) => {
+    setIsLoading(true);
+    try {
+      const res = await fetch('/api/auth/login-otp', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone_number: phoneNumber, otp_code: otpCode }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'OTP login failed');
+      saveAuth(data.user, data.access_token);
+      return data;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const registerWithMobile = async (fullName, phoneNumber, otpCode, email = null, password = null) => {
+    setIsLoading(true);
+    try {
+      const body = { full_name: fullName, phone_number: phoneNumber, otp_code: otpCode };
+      if (email) body.email = email;
+      if (password) body.password = password;
+      const res = await fetch('/api/auth/register-mobile', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'Mobile registration failed');
+      saveAuth(data.user, data.access_token);
+      return data;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const requestPasswordReset = async (phoneNumber) => {
+    const res = await fetch('/api/auth/password-reset/request', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone_number: phoneNumber }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || 'Password reset request failed');
+    return data;
+  };
+
+  const confirmPasswordReset = async (phoneNumber, otpCode, newPassword) => {
+    const res = await fetch('/api/auth/password-reset/confirm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone_number: phoneNumber, otp_code: otpCode, new_password: newPassword }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || 'Password reset failed');
+    return data;
   };
 
   const quickDemoLogin = async (type = 'citizen') => {
@@ -119,16 +207,25 @@ export const AuthProvider = ({ children }) => {
     refreshUser();
   }, []);
 
+  const isStaff = !!(user?.is_admin || user?.role === 'admin' || user?.role === 'scheme_manager');
+
   return (
     <AuthContext.Provider
       value={{
         user,
         token,
         isAuthenticated: !!user,
+        isStaff,
         isLoading,
         isReady,
         login,
         register,
+        sendOtp,
+        verifyOtp,
+        loginWithOtp,
+        registerWithMobile,
+        requestPasswordReset,
+        confirmPasswordReset,
         logout,
         quickDemoLogin,
         refreshUser,

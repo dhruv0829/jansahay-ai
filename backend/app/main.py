@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from app.config import settings
 from app.api import api_router
-from app.database.session import Base, engine, SessionLocal, ensure_schemas
+from app.database.session import Base, engine, SessionLocal, ensure_schemas, ensure_phase3_schema_migrations
 from app.models.models import Scheme, User, AuditLog
 from app.database.seed import seed_database
 from app.services.auth_service import hash_password
@@ -16,6 +16,7 @@ from app.services.auth_service import hash_password
 # Create tables
 ensure_schemas()
 Base.metadata.create_all(bind=engine)
+ensure_phase3_schema_migrations(engine)
 
 app = FastAPI(
     title=settings.PROJECT_NAME,

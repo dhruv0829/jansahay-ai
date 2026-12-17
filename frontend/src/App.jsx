@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LanguageProvider } from './context/LanguageContext';
@@ -25,8 +25,16 @@ import { AdminPage } from './pages/AdminPage';
 
 function AuthenticatedOnboarding() {
   const { user, isReady } = useAuth();
-  if (!isReady) return <div className="p-8 text-center text-slate-600">Loading account…</div>;
+  if (!isReady) return <div className="p-8 text-center text-slate-600">Loading account...</div>;
   return user ? <OnboardingPage /> : <Navigate to="/signup" replace />;
+}
+
+function ProtectedStaffRoute({ children }) {
+  const { user, isStaff, isReady } = useAuth();
+  if (!isReady) return <div className="p-8 text-center text-slate-600">Verifying permissions...</div>;
+  if (!user) return <Navigate to="/login" replace />;
+  if (!isStaff) return <Navigate to="/dashboard" replace />;
+  return children;
 }
 
 function App() {
@@ -55,8 +63,8 @@ function App() {
               <Route path="/documents" element={<DocumentCenterPage />} />
               <Route path="/profile" element={<ProfilePage />} />
               <Route path="/settings" element={<SettingsPage />} />
-              <Route path="/admin" element={<AdminPage />} />
-              <Route path="/admin/schemes" element={<AdminPage />} />
+              <Route path="/admin" element={<ProtectedStaffRoute><AdminPage /></ProtectedStaffRoute>} />
+              <Route path="/admin/schemes" element={<ProtectedStaffRoute><AdminPage /></ProtectedStaffRoute>} />
             </Route>
 
             {/* Catch-all */}

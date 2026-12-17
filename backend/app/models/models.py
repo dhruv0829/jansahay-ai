@@ -22,6 +22,9 @@ class User(Base):
     email = Column(String(255), unique=True, index=True, nullable=False)
     hashed_password = Column(String(255), nullable=False)
     full_name = Column(String(255), nullable=False)
+    phone_number = Column(String(20), unique=True, index=True, nullable=True)
+    is_phone_verified = Column(Boolean, default=False, nullable=False)
+    role = Column(String(32), default="citizen", nullable=False)  # citizen, scheme_manager, admin
     is_active = Column(Boolean, default=True)
     is_admin = Column(Boolean, default=False)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
@@ -30,6 +33,13 @@ class User(Base):
     profile = relationship("UserProfile", back_populates="user", uselist=False, cascade="all, delete-orphan")
     applications = relationship("ApplicationTrack", back_populates="user", cascade="all, delete-orphan")
     uploaded_documents = relationship("DocumentUpload", back_populates="user", cascade="all, delete-orphan")
+    refresh_tokens = relationship("RefreshToken", back_populates="user", cascade="all, delete-orphan")
+
+    @property
+    def effective_role(self) -> str:
+        if self.is_admin:
+            return "admin"
+        return self.role or "citizen"
 
 
 class UserProfile(Base):
@@ -258,3 +268,32 @@ class ChatHistory(Base):
     content = Column(Text, nullable=False)
     structured_json = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+class OTPVerification(Base):
+    __tablename__ = "otp_verifications"
+    __table_args__ = _schema_args(CREDENTIALS_SCHEMA)
+
+    id = Column(Integer, primary_key=True, index=True)
+    phone_number = Column(String(20), index=True, nullable=False)
+    purpose = Column(String(32), nullable=False)  # register, login, reset_password, verify_phone
+    otp_hash = Column(String(128), nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    resend_available_at = Column(DateTime, nullable=False)
+    attempts = Column(Integer, default=0, nullable=False)
+    consumed_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+class RefreshToken(Base):
+    __tablename__ = "refresh_tokens"
+    __table_args__ = _schema_args(CREDENTIALS_SCHEMA)
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey(_fk(CREDENTIALS_SCHEMA, "users", "id")), index=True, nullable=False)
+    token_hash = Column(String(128), unique=True, index=True, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    revoked_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    user = relationship("User", back_populates="refresh_tokens")

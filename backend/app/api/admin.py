@@ -12,7 +12,7 @@ from app.models.models import (
     SchemeDocument, SchemeQA, SchemeConflict, AuditLog
 )
 from app.schemas.scheme import SchemeOut, SchemeDetailOut
-from app.services.auth_service import get_admin_user, get_optional_current_user
+from app.services.auth_service import get_admin_user, get_scheme_manager_user, get_optional_current_user
 from app.database.import_dataset import run_import
 from app.services.rag_service import RAGRetriever
 from app.schemas.admin import AdminSchemeCreate, AdminUserAccessUpdate
@@ -30,7 +30,7 @@ def _parse_audit_details(raw_details: Optional[str]):
         return {"message": raw_details}
 
 @router.get("/stats")
-def get_admin_stats(current_user: User = Depends(get_admin_user), db: Session = Depends(get_db)):
+def get_admin_stats(current_user: User = Depends(get_scheme_manager_user), db: Session = Depends(get_db)):
     total = db.query(Scheme).count()
     verified = db.query(Scheme).filter(Scheme.is_verified == True).count()
     pending = db.query(Scheme).filter(Scheme.is_verified == False).count()
@@ -63,7 +63,7 @@ def get_admin_stats(current_user: User = Depends(get_admin_user), db: Session = 
     }
 
 @router.get("/quality-metrics")
-def get_data_quality_metrics(current_user: User = Depends(get_admin_user), db: Session = Depends(get_db)):
+def get_data_quality_metrics(current_user: User = Depends(get_scheme_manager_user), db: Session = Depends(get_db)):
     """Comprehensive Data Quality & Coverage Metrics."""
     schemes = db.query(Scheme).all()
     total = len(schemes)
@@ -92,7 +92,7 @@ def get_data_quality_metrics(current_user: User = Depends(get_admin_user), db: S
     }
 
 @router.get("/conflicts")
-def get_scheme_conflicts(current_user: User = Depends(get_admin_user), db: Session = Depends(get_db)):
+def get_scheme_conflicts(current_user: User = Depends(get_scheme_manager_user), db: Session = Depends(get_db)):
     """Review dataset duplicate variants and conflict resolutions."""
     conflicts = db.query(SchemeConflict).order_by(SchemeConflict.id.asc()).all()
     return [
@@ -144,7 +144,7 @@ def get_audit_logs(
     ]
 
 @router.get("/schemes")
-def get_admin_schemes(current_user: User = Depends(get_admin_user), db: Session = Depends(get_db)):
+def get_admin_schemes(current_user: User = Depends(get_scheme_manager_user), db: Session = Depends(get_db)):
     schemes = db.query(Scheme).order_by(Scheme.id.asc()).all()
     return [
         {
@@ -176,6 +176,9 @@ def get_admin_users(current_user: User = Depends(get_admin_user), db: Session = 
             "id": user.id,
             "email": user.email,
             "full_name": user.full_name,
+            "phone_number": user.phone_number,
+            "is_phone_verified": bool(user.is_phone_verified),
+            "role": user.effective_role,
             "is_active": user.is_active,
             "is_admin": user.is_admin,
             "created_at": user.created_at.isoformat() if user.created_at else None,
@@ -200,6 +203,13 @@ def update_user_access(
     target = db.query(User).filter(User.id == user_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="User not found.")
+
+    if "role" in changes:
+        changes["is_admin"] = changes["role"] == "admin"
+    elif "is_admin" in changes:
+        changes["role"] = "admin" if changes["is_admin"] else (
+            target.role if target.role == "scheme_manager" else "citizen"
+        )
 
     removes_active_admin = target.is_admin and target.is_active and (
         changes.get("is_admin") is False or changes.get("is_active") is False
@@ -230,6 +240,7 @@ def update_user_access(
         "id": target.id,
         "email": target.email,
         "full_name": target.full_name,
+        "role": target.effective_role,
         "is_active": target.is_active,
         "is_admin": target.is_admin,
         "message": "User access updated.",
@@ -238,7 +249,7 @@ def update_user_access(
 @router.post("/schemes/{scheme_id}/verify")
 def toggle_scheme_verification(
     scheme_id: int,
-    current_user: User = Depends(get_admin_user),
+    current_user: User = Depends(get_scheme_manager_user),
     db: Session = Depends(get_db)
 ):
     scheme = db.query(Scheme).filter(Scheme.id == scheme_id).first()
@@ -261,7 +272,7 @@ def toggle_scheme_verification(
 @router.post("/schemes")
 def create_scheme(
     data: AdminSchemeCreate,
-    current_user: User = Depends(get_admin_user),
+    current_user: User = Depends(get_scheme_manager_user),
     db: Session = Depends(get_db)
 ):
     payload = data.model_dump()
